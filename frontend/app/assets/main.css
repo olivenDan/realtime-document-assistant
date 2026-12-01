@@ -1,0 +1,91 @@
+:root {
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --text: #1d2330;
+  --muted: #667085;
+  --line: #e2e5ea;
+  --accent: #e07b00;
+  --accent-soft: #fff3df;
+  --ok: #1f9d55;
+  --bad: #d92d20;
+  --me: #2f6fde;
+  --other: #8a3ffc;
+  --radius: 10px;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b;
+    --panel: #1b1f27;
+    --text: #e7eaf0;
+    --muted: #98a2b3;
+    --line: #2b313c;
+    --accent-soft: #3a2a10;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body, #__nuxt { height: 100%; margin: 0; }
+body { background: var(--bg); }
+
+button {
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.danger { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 600; }
+button.ghost { border-color: transparent; background: transparent; }
+
+input, select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.panel > header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.panel > header .spacer { flex: 1; }
+.scroll { overflow-y: auto; min-height: 0; flex: 1; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.empty { padding: 18px; color: var(--muted); text-align: center; }
+.chip {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  margin: 0 6px 6px 0;
+  font-size: 12px;
+}
+.speaker-Ich { color: var(--me); }
+.speaker-Gegenüber { color: var(--other); }
+.speaker-Suche { color: var(--accent); }

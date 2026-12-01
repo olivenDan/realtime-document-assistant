@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+frontend/node_modules/
+frontend/.nuxt/
+frontend/.output/
+frontend/.data/
+*.log
+# Never commit recordings or personal documents
+*.wav
+*.mp3
+*.ogg
+*.flac
+frontend/dist
