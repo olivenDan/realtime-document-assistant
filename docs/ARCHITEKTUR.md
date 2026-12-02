@@ -21,8 +21,8 @@ PipeWire/PulseAudio ──parec──▶ Capture ──100-ms-Blöcke──▶ S
 | Modul | Aufgabe |
 |---|---|
 | `rtda/config.py` | Einstellungen (Standard < `config.toml` < `RTDA_*`), Logging (Konsole + rotierende Datei) |
-| `rtda/audio/sources.py` | Quellen über `pactl -f json`: Monitore („Gegenüber“), Mikrofone („Ich“) |
-| `rtda/audio/capture.py` | `parec`-Subprozess bzw. Audiodatei über ffmpeg → 16 kHz mono float32, nur im RAM |
+| `rtda/audio/sources.py` | Quellen: Linux über `pactl -f json`, Windows/macOS über `soundcard` (WASAPI-Loopback = „Gegenüber“, Mikrofone = „Ich“) |
+| `rtda/audio/capture.py` | `parec`-Subprozess, `SoundcardCapture` (16/48/44,1 kHz, umgerechnet), Audiodatei (WAV direkt, sonst ffmpeg) → 16 kHz mono float32, nur im RAM |
 | `rtda/stt/segmenter.py` | Äußerungen per Energie gegen adaptives Grundrauschen; Teil- und Endergebnisse |
 | `rtda/stt/engine.py` | faster-whisper int8 auf der CPU, Warteschlange (Endergebnisse vor veralteten Teilergebnissen), Halluzinationsfilter, Fachbegriffe als `hotwords` |
 | `rtda/documents/` | PyMuPDF (Zeilen-Rechtecke je Seite, Seitenbilder), python-docx (Absätze inkl. Tabellen), ODT (content.xml direkt: Absätze, Überschriften, Listen, Tabellen, Textrahmen), TXT (Absätze zwischen Leerzeilen, UTF-8/Windows-1252); Zeichenbereiche je Absatz, Überschriften als Kontext |
@@ -71,7 +71,17 @@ PipeWire/PulseAudio ──parec──▶ Capture ──100-ms-Blöcke──▶ S
    FastAPI-Server ausgeliefert → Start mit einem Befehl/Knopf, keine Node-Laufzeit im Betrieb.
 10. **Datenschutz als Standard.** Audio nur im RAM, Transkript nur im RAM, Logs ohne Inhalt,
     Bindung an 127.0.0.1, Claude aus. Der Integrationstest prüft, dass keine Audiodatei entsteht.
-11. **Eigenes Projekt.** Getrennt vom Job Scraper (eigenes venv mit Python 3.13 und ML-Paketen);
+11. **Windows über `soundcard` (WASAPI).** Unter Windows gibt es weder `pactl` noch `parec`. `soundcard`
+    (reines Python) nimmt im geteilten Modus auf, auch als Loopback eines Lautsprechers/Headsets –
+    das Gegenstück zum PipeWire-Monitor, ohne „Stereomix“. Liefert ein Gerät keine 16 kHz, wird mit
+    48/44,1 kHz aufgenommen und mit Tiefpass umgerechnet. WAV-Dateien werden ohne ffmpeg gelesen; der
+    System-Prompt für Claude Code geht als Datei (`claude.cmd` verträgt keine Zeilenumbrüche in
+    Argumenten); alle Prozessausgaben fest als UTF-8; Datenordner `%LOCALAPPDATA%\rtda`.
+12. **Beenden über `/api/shutdown` statt Signale.** Funktioniert auf beiden Systemen und stoppt die
+    Aufnahme sauber; nur der Starter darf es (Header `X-RTDA-Launcher`, den keine Webseite setzen
+    kann). Alle Anfragen mit fremdem `Origin` werden abgewiesen (Schutz vor Webseiten, die über den
+    Browser auf `127.0.0.1` zugreifen).
+13. **Eigenes Projekt.** Getrennt vom Job Scraper (eigenes venv mit Python 3.13 und ML-Paketen);
     der Job Scraper startet es nur (`jobscraper/rtda_launcher.py`).
 
 ## Ereignisse über `/ws`

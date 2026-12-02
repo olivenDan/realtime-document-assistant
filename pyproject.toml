@@ -17,11 +17,14 @@ dependencies = [
     "sentence-transformers>=3.0",
     "pymupdf>=1.24",
     "python-docx>=1.1",
+    # Audio on Windows (WASAPI, also the loopback of speakers / headsets) and macOS; Linux uses pactl / parec
+    "soundcard>=0.4.6; sys_platform != 'linux'",
 ]
 
 [project.optional-dependencies]
 claude = ["anthropic>=2.0"]
 test = ["pytest>=8", "httpx>=0.27"]
+soundcard = ["soundcard>=0.4.6"]  # the soundcard backend on Linux too (RTDA_AUDIO_BACKEND=soundcard)
 
 [project.scripts]
 rtda = "rtda.main:run"

@@ -56,7 +56,26 @@ def test_health_tells_the_process_its_start_and_whether_it_records(client):
     import os
     health = client.get("/api/health").json()
     assert health["ok"] and health["pid"] == os.getpid() and health["recording"] is False
+    assert health["transcript"] == 0
     assert 0 < time.time() - health["started"] < 3600
+
+
+def test_requests_from_other_web_sites_are_refused_and_shutdown_needs_the_launcher(client):
+    import pytest as _pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    evil = {"Origin": "https://evil.example"}
+    assert client.get("/api/documents", headers=evil).status_code == 403
+    assert client.post("/api/session/start", json={"sources": []}, headers=evil).status_code == 403
+    assert client.get("/api/documents", headers={"Origin": "http://localhost:3000"}).status_code == 200
+    assert client.get("/api/documents", headers={"Origin": "http://127.0.0.1:8765"}).status_code == 200
+    assert client.get("/api/documents").status_code == 200  # no Origin: curl, the launcher
+    with _pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws", headers=evil) as socket:
+            socket.receive_json()
+    assert client.post("/api/shutdown").status_code == 403  # a web page cannot set the header
+    stopped = client.post("/api/shutdown", headers={"X-RTDA-Launcher": "1"})
+    assert stopped.status_code == 200 and stopped.json() == {"stopping": True}
 
 
 def test_settings_are_checked_and_kept(client, settings):

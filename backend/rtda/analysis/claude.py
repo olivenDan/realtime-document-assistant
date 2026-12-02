@@ -44,11 +44,17 @@ def _points(text: str) -> list[str]:
 
 
 def claude_code_path() -> str | None:
+    """The ``claude`` command: on the PATH (also ``claude.cmd`` / ``claude.exe`` on Windows), else where
+    its installers put it (a launcher may start the app without these folders on the PATH)."""
     found = shutil.which("claude")
     if found:
         return found
-    candidate = Path.home() / ".local" / "bin" / "claude"
-    return str(candidate) if candidate.is_file() else None
+    home = Path.home()
+    candidates = [home / ".local" / "bin" / "claude", home / ".claude" / "local" / "claude",
+                  home / ".local" / "bin" / "claude.exe", home / ".claude" / "local" / "claude.exe"]
+    if os.environ.get("APPDATA"):
+        candidates.append(Path(os.environ["APPDATA"]) / "npm" / "claude.cmd")
+    return next((str(path) for path in candidates if path.is_file()), None)
 
 
 def answer_points(question: str, context: str, passages: list[str], model: str = "claude-opus-5-5",
@@ -75,12 +81,16 @@ def answer_points(question: str, context: str, passages: list[str], model: str =
     if claude:
         environment = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
         with tempfile.TemporaryDirectory(prefix="rtda-claude-") as folder:
+            # The instructions go in a file: on Windows "claude" is a .cmd script, and cmd.exe cuts an
+            # argument with line breaks.
+            system_file = Path(folder) / "system.txt"
+            system_file.write_text(SYSTEM, encoding="utf-8")
             try:
                 done = subprocess.run(
-                    [claude, "-p", "--model", model, "--effort", "low", "--tools", "", "--system-prompt", SYSTEM,
-                     "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
-                     "--disable-slash-commands"], input=prompt, capture_output=True, text=True, cwd=folder,
-                    env=environment, timeout=timeout)
+                    [claude, "-p", "--model", model, "--effort", "low", "--tools", "", "--system-prompt-file",
+                     str(system_file), "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
+                     "--disable-slash-commands"], input=prompt, capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", cwd=folder, env=environment, timeout=timeout)
             except (OSError, subprocess.TimeoutExpired) as error:
                 raise ClaudeUnavailable(f"Claude Code: {error}") from error
         try:

@@ -11,6 +11,9 @@ Alles läuft **lokal** auf Ihrem Rechner. Audio wird **nicht gespeichert**.
 
 ---
 
+Läuft unter **Linux** (PipeWire/PulseAudio) und **Windows 10/11** (WASAPI) – mit jeder Gesprächs-App,
+deren Ton über den Rechner läuft (Teams, Zoom, Meet, Webex, Discord …).
+
 ## Installation (einmalig, Fedora Linux)
 
 Voraussetzungen: PipeWire oder PulseAudio (Standard unter Fedora), Node.js ≥ 20, ffmpeg, ca. 3 GB Platz.
@@ -43,6 +46,47 @@ Voraussetzungen: PipeWire oder PulseAudio (Standard unter Fedora), Node.js ≥ 2
    offline; wer sicher gehen will, setzt in `~/.local/share/rtda/config.toml` die Zeile
    `offline = true`.
 
+## Installation unter Windows 10/11
+
+1. **Programme** (PowerShell oder Eingabeaufforderung):
+
+   ```powershell
+   winget install Python.Python.3.13
+   winget install OpenJS.NodeJS.LTS
+   ```
+
+   ffmpeg ist nicht nötig (nur zum Einspielen von MP3/OGG statt WAV: `winget install Gyan.FFmpeg`).
+
+2. **Projekt einrichten** (im Projektordner):
+
+   ```powershell
+   py -3.13 -m venv .venv
+   .venv\Scripts\pip install torch --index-url https://download.pytorch.org/whl/cpu
+   .venv\Scripts\pip install -e ".[test]"
+   ```
+
+   Unter Windows wird dabei automatisch `soundcard` installiert: es nimmt über **WASAPI** auf – das
+   Mikrofon und als **Loopback** das, was Lautsprecher oder Headset abspielen. Ein „Stereomix“ muss
+   nicht aktiviert werden.
+
+3. **Dashboard bauen:** `cd frontend`, dann `npm install` und `npm run generate`.
+
+4. **Starten:** Doppelklick auf **`run.bat`** (oder `powershell -ExecutionPolicy Bypass -File run.ps1`),
+   bzw. im Job Scraper der Knopf „Real-Time Document Assistant“.
+
+Unterschiede zu Linux:
+
+| | Linux | Windows |
+|---|---|---|
+| Ton des Gesprächs („Gegenüber“) | „Monitor of …“ | „… (Wiedergabe)“ – Loopback des Lautsprechers / Headsets |
+| Daten, Einstellungen, Log | `~/.local/share/rtda/` | `%LOCALAPPDATA%\rtda\` |
+| Audio-Technik | `pactl` / `parec` | `soundcard` (WASAPI, geteilter Modus – Teams nutzt das Gerät weiter) |
+
+Erzwingen lässt sich ein Weg mit `audio_backend = "soundcard"` bzw. `"pulse"` in `config.toml`
+(oder `RTDA_AUDIO_BACKEND`). Die Windows-Teile sind mit nachgebildeten Windows-Geräten getestet und
+der `soundcard`-Weg läuft unter Linux echt; auf einem echten Windows-Rechner wurde es noch nicht
+ausprobiert.
+
 ## Starten
 
 * Im **Job Scraper**: Knopf **„Real-Time Document Assistant“** (zweite Werkzeugzeile). Er startet den
@@ -50,7 +94,9 @@ Voraussetzungen: PipeWire oder PulseAudio (Standard unter Fedora), Node.js ≥ 2
 * Oder im Terminal: `./run.sh` – startet den Server und öffnet `http://127.0.0.1:8765`.
 * Oder nur den Server: `.venv/bin/python -m rtda`.
 
-Beenden: Terminal mit Strg+C schließen bzw. den Prozess beenden (`pkill -f "rtda"`).
+Beenden: Terminal mit Strg+C schließen bzw. den Prozess beenden (Linux: `pkill -f "m rtda"`).
+Wurde der Assistent aktualisiert, startet der Knopf im Job Scraper eine noch laufende alte Version neu –
+hat sie ein Transkript (das nur im Arbeitsspeicher liegt), fragt er vorher.
 
 ## Bedienung
 
@@ -99,7 +145,8 @@ Umgebungsvariable gesetzt werden, z. B. `RTDA_WHISPER_MODEL=medium`, `RTDA_PORT=
   nach der Erkennung verworfen.
 * **Transkript nur im Arbeitsspeicher**, Export nur auf Knopfdruck; das Logfile enthält keine
   Gesprächsinhalte (außer Sie schalten es ein).
-* Der Server hört nur auf **127.0.0.1** – andere Rechner im Netz erreichen ihn nicht.
+* Der Server hört nur auf **127.0.0.1** – andere Rechner im Netz erreichen ihn nicht. Anfragen, die
+  eine fremde Webseite über Ihren Browser schickt, werden abgewiesen (nur `localhost` darf).
 * Spracherkennung und Suche laufen **lokal**; Claude ist aus, bis Sie es einschalten.
 * Gespeichert werden nur Ihre importierten Dokumente (mit Suchindex und Seitenbildern) in
   `~/.local/share/rtda/documents/` – „Entfernen“ löscht sie vollständig.

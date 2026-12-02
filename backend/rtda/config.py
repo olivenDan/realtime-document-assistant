@@ -13,13 +13,25 @@ from __future__ import annotations
 import logging
 import logging.handlers
 import os
+import sys
 import tomllib
 from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "rtda"
+
+
+def _default_data_dir() -> Path:
+    """Windows: %LOCALAPPDATA%\\rtda; macOS: ~/Library/Application Support/rtda; Linux: ~/.local/share/rtda."""
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "rtda"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "rtda"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "rtda"
+
+
+DEFAULT_DATA_DIR = _default_data_dir()
 
 # Settings the dashboard may change at run time.
 RUNTIME_SETTINGS = ("whisper_model", "min_score", "max_matches", "claude_enabled", "log_content", "partial_results")
@@ -31,6 +43,9 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8765
     data_dir: Path = DEFAULT_DATA_DIR
+
+    # Audio: "auto" = PipeWire/PulseAudio (pactl, parec) on Linux, "soundcard" (WASAPI) on Windows / macOS
+    audio_backend: str = "auto"
 
     # Speech to text (faster-whisper on the CPU)
     whisper_model: str = "small"  # tiny, base, small, medium, large-v3-turbo, large-v3

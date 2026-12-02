@@ -1,8 +1,11 @@
 """Record a source into memory: 16 kHz mono float32 chunks for the speech recognition.
 
-``ParecCapture`` reads a PipeWire / PulseAudio source with ``parec`` (no PortAudio needed).
-``FileCapture`` plays an audio file in (decoded by ffmpeg), at real-time speed or faster - for
-tests and demos without a call.
+``ParecCapture`` reads a PipeWire / PulseAudio source with ``parec`` (Linux, no PortAudio needed).
+``SoundcardCapture`` reads a device with the ``soundcard`` library (Windows: WASAPI, also the
+loopback of a speaker / headset; macOS; Linux).
+``FileCapture`` plays an audio file in (WAV directly, other formats through ffmpeg), at real-time
+speed or faster - for tests and demos without a call.
+``make_capture`` picks the one for a source and the audio backend.
 
 Nothing is written to disk: the chunks only pass through memory to the callback.
 """
@@ -12,8 +15,10 @@ from __future__ import annotations
 import logging
 import shutil
 import subprocess
+import sys
 import threading
 import time
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
@@ -24,6 +29,22 @@ log = logging.getLogger(__name__)
 SAMPLE_RATE = 16_000
 CHUNK_SECONDS = 0.1
 CHUNK_BYTES = int(SAMPLE_RATE * CHUNK_SECONDS) * 2  # s16le mono
+
+
+def resample(audio: np.ndarray, rate: int, target: int = SAMPLE_RATE) -> np.ndarray:
+    """``audio`` at ``rate`` Hz as ``target`` Hz: low-pass, then every n-th sample (48 kHz -> 16 kHz),
+    or linear interpolation for other ratios (44.1 kHz)."""
+    if rate == target or audio.size == 0:
+        return audio.astype(np.float32, copy=False)
+    if rate > target:  # keep only what the target rate can carry (no aliasing)
+        taps = np.arange(-32, 33)
+        cutoff = 0.45 * target / rate
+        kernel = 2 * cutoff * np.sinc(2 * cutoff * taps) * np.hamming(len(taps))
+        audio = np.convolve(audio, kernel / kernel.sum(), mode="same")
+    if rate % target == 0:
+        return audio[:: rate // target].astype(np.float32)
+    positions = np.arange(0, len(audio), rate / target)
+    return np.interp(positions, np.arange(len(audio)), audio).astype(np.float32)
 
 
 def level(chunk: np.ndarray) -> float:
@@ -114,8 +135,63 @@ class ParecCapture(Capture):
                 "--stream-name=Transkription"]
 
 
+class SoundcardCapture(Capture):
+    """A device of the ``soundcard`` library: on Windows a microphone or the loopback of a speaker /
+    headset (what a Teams call plays), via WASAPI shared mode - other apps keep using the device."""
+
+    RATES = (SAMPLE_RATE, 48_000, 44_100)  # asked in this order; the device converts if it can
+
+    def __init__(self, device_id: str, on_chunk, on_error=lambda message: None):
+        super().__init__(on_chunk, on_error)
+        self.device_id = device_id
+
+    def start(self) -> None:
+        from rtda.audio.sources import soundcard_module
+
+        soundcard = soundcard_module()
+        try:
+            self._device = soundcard.get_microphone(id=self.device_id, include_loopback=True)
+        except Exception as error:  # noqa: BLE001 - IndexError / WASAPI errors
+            raise RuntimeError(f"audio device not found: {self.device_id} ({error})") from error
+        self._thread = threading.Thread(target=self._record, name="capture-soundcard", daemon=True)
+        self._thread.start()
+
+    def _record(self) -> None:
+        if sys.platform == "win32":  # WASAPI is COM: every thread that uses it initialises COM
+            import ctypes
+
+            ctypes.windll.ole32.CoInitializeEx(None, 0x0)  # type: ignore[attr-defined]
+        last_error = None
+        for rate in self.RATES:
+            try:
+                channels = max(1, int(getattr(self._device, "channels", 1) or 1))
+                with self._device.recorder(samplerate=rate, channels=channels,
+                                           blocksize=int(rate * CHUNK_SECONDS)) as recorder:
+                    while not self._stop.is_set():
+                        data = recorder.record(numframes=int(rate * CHUNK_SECONDS))
+                        if data.size == 0:
+                            continue
+                        mono = data.mean(axis=1) if data.ndim == 2 else data
+                        try:
+                            self.on_chunk(resample(np.asarray(mono, dtype=np.float32), rate))
+                        except Exception:  # noqa: BLE001 - one bad chunk must not end the recording
+                            log.exception("audio chunk not processed")
+                return
+            except Exception as error:  # noqa: BLE001 - this rate is not supported: try the next one
+                last_error = error
+                log.info("recording at %d Hz not possible (%s)", rate, error)
+        if not self._stop.is_set():
+            self.on_error(f"recording failed: {last_error}")
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join(timeout=3)
+
+
 class FileCapture(Capture):
-    """An audio file played in through ffmpeg; ``speed`` 1 = real time, 0 = as fast as possible."""
+    """An audio file played in (WAV directly, other formats through ffmpeg); ``speed`` 1 = real time,
+    0 = as fast as possible."""
 
     def __init__(self, path: Path, on_chunk, on_error=lambda message: None, speed: float = 1.0,
                  on_end: Callable[[], None] = lambda: None):
@@ -136,5 +212,61 @@ class FileCapture(Capture):
     def _pace(self) -> float:
         return CHUNK_SECONDS / self.speed if self.speed > 0 else 0.0
 
+    def start(self) -> None:
+        if self.path.suffix.casefold() != ".wav" or not self.path.is_file():
+            super().start()  # through ffmpeg
+            return
+        try:
+            audio = read_wav(self.path)
+        except (OSError, wave.Error, EOFError, ValueError):
+            super().start()  # a WAV the wave module cannot read (e.g. float, compressed): ffmpeg
+            return
+        self._thread = threading.Thread(target=self._play, args=(audio,), name="capture-file", daemon=True)
+        self._thread.start()
+
+    def _play(self, audio: np.ndarray) -> None:
+        step, pace = int(SAMPLE_RATE * CHUNK_SECONDS), self._pace()
+        for start in range(0, len(audio), step):
+            if self._stop.is_set():
+                break
+            try:
+                self.on_chunk(audio[start:start + step])
+            except Exception:  # noqa: BLE001
+                log.exception("audio chunk not processed")
+            if pace:
+                time.sleep(pace)
+        self.finished()
+
     def finished(self) -> None:
         self.on_end()
+
+
+def read_wav(path: Path) -> np.ndarray:
+    """A PCM WAV file (8, 16, 24 or 32 bit, any channels and rate) as 16 kHz mono float32."""
+    with wave.open(str(path), "rb") as source:
+        channels, width, rate = source.getnchannels(), source.getsampwidth(), source.getframerate()
+        data = source.readframes(source.getnframes())
+    if width == 1:
+        audio = (np.frombuffer(data, dtype=np.uint8).astype(np.float32) - 128) / 128
+    elif width == 2:
+        audio = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768
+    elif width == 3:
+        raw = np.frombuffer(data, dtype=np.uint8).reshape(-1, 3)
+        values = (raw[:, 0].astype(np.int32) | (raw[:, 1].astype(np.int32) << 8) | (raw[:, 2].astype(np.int32) << 16))
+        audio = np.where(values >= 1 << 23, values - (1 << 24), values).astype(np.float32) / (1 << 23)
+    elif width == 4:
+        audio = np.frombuffer(data, dtype="<i4").astype(np.float32) / 2**31
+    else:
+        raise ValueError(f"unsupported sample width {width}")
+    if channels > 1:
+        audio = audio.reshape(-1, channels).mean(axis=1)
+    return resample(audio, rate)
+
+
+def make_capture(source: str, on_chunk, on_error=lambda message: None, audio_backend: str = "auto") -> Capture:
+    """The recorder for a live source with the configured audio backend."""
+    from rtda.audio.sources import backend
+
+    if backend(audio_backend) == "soundcard":
+        return SoundcardCapture(source, on_chunk, on_error)
+    return ParecCapture(source, on_chunk, on_error)

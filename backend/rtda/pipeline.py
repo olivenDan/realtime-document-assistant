@@ -1,6 +1,6 @@
 """The assistant: recording -> utterances -> transcript -> questions / key terms -> search -> events.
 
-Per audio source: a capture (parec or a file) feeds a Segmenter; each finished utterance is
+Per audio source: a capture (parec, soundcard / WASAPI, or a file) feeds a Segmenter; each finished utterance is
 transcribed (one shared Transcriber), analysed, searched in the documents, and the dashboard gets
 ``transcript.final``, ``topics`` and ``matches``. Partial results and audio levels go out while
 someone speaks.
@@ -22,7 +22,7 @@ import numpy as np
 
 from rtda.analysis import claude
 from rtda.analysis.text import TopicTracker, analyse, worth_searching
-from rtda.audio.capture import FileCapture, ParecCapture, level
+from rtda.audio.capture import FileCapture, level, make_capture
 from rtda.config import Settings
 from rtda.documents.store import DocumentStore
 from rtda.events import EventBus
@@ -208,7 +208,7 @@ class Assistant:
         if is_file:
             capture = FileCapture(Path(name), on_chunk, on_error, speed=file_speed, on_end=file_ended)
         else:
-            capture = ParecCapture(name, on_chunk, on_error)
+            capture = make_capture(name, on_chunk, on_error, self.settings.audio_backend)
         self.sources[key] = SourceRun(name, speaker, capture, segmenter)
         capture.start()
 

@@ -43,14 +43,16 @@ async function playFile() {
       <header>Audioquellen wählen<span class="spacer" /><button class="ghost" @click="emit('close')">✕</button></header>
       <div class="body">
         <p class="small muted">
-          Für Microsoft Teams: den <b>Monitor</b> der Ausgabe, über die Teams spielt, als „Gegenüber“ wählen,
-          das Mikrofon als „Ich“. Der Ton wird nur im Arbeitsspeicher verarbeitet und nicht gespeichert.
+          Für Teams, Zoom, Meet & Co.: die <b>Ausgabe</b> (Lautsprecher oder Headset), über die das Gespräch
+          zu hören ist, als „Gegenüber“ wählen – unter Linux heißt sie „Monitor of …“, unter Windows
+          „… (Wiedergabe)“. Das Mikrofon als „Ich“. Der Ton wird nur im Arbeitsspeicher verarbeitet und nicht
+          gespeichert.
         </p>
         <p v-if="loading" class="muted">Quellen werden gesucht…</p>
         <table v-else>
           <tr v-for="source in sources" :key="source.name">
             <td>
-              <span class="kind">{{ source.kind === 'monitor' ? '🔊 Ausgabe (Monitor)' : '🎤 Mikrofon' }}</span>
+              <span class="kind">{{ source.kind === 'monitor' ? '🔊 Ausgabe (was Lautsprecher / Headset abspielen)' : '🎤 Mikrofon' }}</span>
               <div>{{ source.description }} <span v-if="source.is_default" class="chip">Standard</span></div>
             </td>
             <td>
